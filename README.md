@@ -15,7 +15,48 @@ A lightweight Twitch bot framework.
 
 ## Limitations:
 - Conduit/shards are not implimented
-- Only uses "[OIDC authorization code grant flow](https://dev.twitch.tv/docs/authentication/#authentication-flows)" for oauth tokens
+
+
+## Token grants
+
+`TokenHandler` reaches Twitch through three urls, each overridable per instance:
+`token_endpoint` (default `https://id.twitch.tv/oauth2/token`), `oauth_endpoint`
+(default `.../authorize`) and `validate_endpoint` (default `.../validate`).
+
+Two acquisition grants are supported:
+
+- `authorization_code` (the default): the browser flow documented at
+  [dev.twitch.tv](https://dev.twitch.tv/docs/authentication/#authentication-flows).
+  An auth code is collected on the callback route and exchanged at the token endpoint.
+- `user_token`: a single `POST` to `oauth_endpoint` with the parameters carried in
+  the query string, for the user named by `token_user_id`. No browser, no callback
+  listener, no refresh token. This is the grant the
+  [twitch-cli mock server](https://github.com/twitchdev/twitch-cli) serves, so a
+  test session can sign a handler straight in:
+
+```python
+handler = TokenHandler(
+    client_id=mock_client_id,
+    client_secret=mock_client_secret,
+    token_endpoint="http://127.0.0.1:8000/auth/token",
+    oauth_endpoint="http://127.0.0.1:8000/auth/authorize",
+    validate_endpoint="http://127.0.0.1:8000/auth/validate",
+    token_grant="user_token",
+    token_user_id=mock_user_id,
+)
+```
+
+The mock server keeps its Helix replicas under `/mock`, but `api_prefix` replaces
+`https://api.twitch.tv/helix` inside absolute endpoint urls that aiohttp then
+requests directly, so it has to carry the scheme and host too:
+`TwitchApi(api_prefix="http://127.0.0.1:8000/mock")`. The mock serves Helix
+replicas such as `/mock/users`, but it ships no EventSub endpoints, so
+subscription creation and listing report a 404 while the mock eventsub
+websocket still delivers triggered events.
+
+Token validation never raises on an error response. A 401, a 404 or a body that is
+not JSON comes back as `(False, {"status": ..., ...})` so the caller can re-auth
+instead of losing the task.
 
 
 ## Webserver model

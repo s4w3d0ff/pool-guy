@@ -1,4 +1,5 @@
 import os
+import json
 import random
 import webbrowser
 import asyncio
@@ -23,6 +24,8 @@ REFRESH_BACKOFF_MAX_SECONDS = 240
 VALIDATE_INTERVAL_SECONDS = 3600
 EXPIRY_MARGIN_SECONDS = 1800
 PUBLIC_REFRESH_TOKEN_TTL_SECONDS = 2592000
+AUTHORIZATION_CODE_GRANT = "authorization_code"
+USER_TOKEN_GRANT = "user_token"
 
 class TokenHandler:
     def __init__(
@@ -35,7 +38,9 @@ class TokenHandler:
             browser=None,
             token_endpoint=None,
             oauth_endpoint=None,
-            validate_endpoint=None
+            validate_endpoint=None,
+            token_grant=AUTHORIZATION_CODE_GRANT,
+            token_user_id=None
         ):
         if not client_id:
             raise ValueError(f"Client id required!")
@@ -47,6 +52,10 @@ class TokenHandler:
         self.token_endpoint = token_endpoint or tokenEndpoint
         self.oauth_endpoint = oauth_endpoint or oauthEndpoint
         self.validate_endpoint = validate_endpoint or validateEndoint
+        if token_grant not in (AUTHORIZATION_CODE_GRANT, USER_TOKEN_GRANT):
+            raise ValueError(f"Unknown token grant: {token_grant}")
+        self.token_grant = token_grant
+        self._grant_user_id = token_user_id
         self.storage = storage or StorageFactory.create_storage('sqlite')
         if redirect_uri:
             parsed_uri = urlparse(redirect_uri)
@@ -192,7 +201,34 @@ class TokenHandler:
             await self._refresh_with_backoff()
         return self._token
 
+    async def _get_user_token(self):
+        if not self.client_secret:
+            raise ValueError(f"Client secret required for the user token grant!")
+        if not self._grant_user_id:
+            raise ValueError(f"user_id required for the user token grant!")
+        params = {
+            'client_id': self.client_id,
+            'client_secret': self.client_secret,
+            'grant_type': USER_TOKEN_GRANT,
+            'user_id': self._grant_user_id
+        }
+        if self.scopes:
+            params['scope'] = ' '.join(self.scopes)
+        logger.warning(f"Requesting a user token for user {self._grant_user_id}...")
+        async with aiohttp.ClientSession() as session:
+            async with session.post(f"{self.oauth_endpoint}?{urlencode(params)}") as resp:
+                if resp.status != 200:
+                    raise Exception(f"User token request failed: {await resp.text()}")
+                token = self._merge_token(await resp.json())
+        token["requested_scopes"] = list(self.scopes)
+        token["expires_time"] = time.time() + int(token["expires_in"])
+        await self.storage.save_token(TOKEN_NAME, token)
+        self._token = token
+        return token
+
     async def _get_new_token(self):
+        if self.token_grant == USER_TOKEN_GRANT:
+            return await self._get_user_token()
         await self._get_auth_code()
         logger.warning(f"Getting twitch new token...")
         data = {
@@ -235,15 +271,18 @@ class TokenHandler:
         heads = {'Authorization': f'OAuth {self._token["access_token"]}'}
         async with aiohttp.ClientSession() as session:
             async with session.get(self.validate_endpoint, headers=heads) as response:
-                auth_check = await response.json()
+                body = await response.text()
+                try:
+                    auth_check = json.loads(body)
+                except ValueError:
+                    auth_check = {"status": response.status, "body": body[:200]}
                 match response.status:
                     case 200:
                         return True, auth_check
                     case 401:
                         return False, auth_check
                     case _:
-                        response.raise_for_status()
-                        return response.status
+                        return False, auth_check
 
     def _scope_check(self, data):
         granted = [s for s in (data.get("scopes") or []) if isinstance(s, str)]
