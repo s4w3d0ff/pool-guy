@@ -46,8 +46,13 @@ handler = TokenHandler(
 )
 ```
 
-The mock server keeps its Helix endpoints under `/mock`, which is what
-`TwitchApi(api_prefix=...)` expects.
+The mock server keeps its Helix replicas under `/mock`, but `api_prefix` replaces
+`https://api.twitch.tv/helix` inside absolute endpoint urls that aiohttp then
+requests directly, so it has to carry the scheme and host too:
+`TwitchApi(api_prefix="http://127.0.0.1:8000/mock")`. The mock serves Helix
+replicas such as `/mock/users`, but it ships no EventSub endpoints, so
+subscription creation and listing report a 404 while the mock eventsub
+websocket still delivers triggered events.
 
 Token validation never raises on an error response. A 401, a 404 or a body that is
 not JSON comes back as `(False, {"status": ..., ...})` so the caller can re-auth

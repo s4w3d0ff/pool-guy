@@ -157,3 +157,48 @@ async def test_api_without_grant_settings_keeps_the_browser_flow():
     assert api.token.token_grant == AUTHORIZATION_CODE_GRANT
     assert api.token._grant_user_id is None
     assert api.token.validate_endpoint.endswith("/oauth2/validate")
+
+
+async def test_a_helix_call_succeeds_with_an_absolute_api_prefix(mock_units):
+    from poolguy.twitchapi import TwitchApi
+
+    client = mock_units["client"]
+    partner = mock_units["default_partner"]
+    api = TwitchApi(
+        client_id=client["ID"],
+        client_secret=client["Secret"],
+        storage=FakeStorage(),
+        api_prefix=f"{MOCK_BASE}/mock",
+        token_endpoint=f"{MOCK_BASE}/auth/token",
+        oauth_endpoint=f"{MOCK_BASE}/auth/authorize",
+        validate_endpoint=f"{MOCK_BASE}/auth/validate",
+        token_grant=USER_TOKEN_GRANT,
+        token_user_id=partner["id"],
+    )
+    await api.login(None)
+    users = await api.getUsers(ids=[partner["id"]])
+    assert users[0]["id"] == partner["id"]
+    await api.shutdown()
+
+
+async def test_a_relative_api_prefix_cannot_be_requested(mock_units):
+    from poolguy.twitchapi import TwitchApi
+
+    client = mock_units["client"]
+    partner = mock_units["default_partner"]
+    api = TwitchApi(
+        client_id=client["ID"],
+        client_secret=client["Secret"],
+        storage=FakeStorage(),
+        api_prefix="/mock",
+        token_endpoint=f"{MOCK_BASE}/auth/token",
+        oauth_endpoint=f"{MOCK_BASE}/auth/authorize",
+        validate_endpoint=f"{MOCK_BASE}/auth/validate",
+        token_grant=USER_TOKEN_GRANT,
+        token_user_id=partner["id"],
+    )
+    await api.login(None)
+    assert api.apiEndpoints["user"] == "/mock/users"
+    with pytest.raises(Exception):
+        await api.getUsers(ids=[partner["id"]])
+    await api.shutdown()
