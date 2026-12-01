@@ -29,7 +29,7 @@ Two acquisition grants are supported:
   [dev.twitch.tv](https://dev.twitch.tv/docs/authentication/#authentication-flows).
   An auth code is collected on the callback route and exchanged at the token endpoint.
 - `user_token`: a single `POST` to `oauth_endpoint` with the parameters carried in
-  the query string, for the user named by `user_id`. No browser, no callback
+  the query string, for the user named by `token_user_id`. No browser, no callback
   listener, no refresh token. This is the grant the
   [twitch-cli mock server](https://github.com/twitchdev/twitch-cli) serves, so a
   test session can sign a handler straight in:
@@ -42,7 +42,7 @@ handler = TokenHandler(
     oauth_endpoint="http://127.0.0.1:8000/auth/authorize",
     validate_endpoint="http://127.0.0.1:8000/auth/validate",
     token_grant="user_token",
-    user_id=mock_user_id,
+    token_user_id=mock_user_id,
 )
 ```
 

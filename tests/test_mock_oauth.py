@@ -22,7 +22,7 @@ def make_mock_handler(client, user_id, scopes=None, validate_path="/auth/validat
         oauth_endpoint=f"{MOCK_BASE}/auth/authorize",
         validate_endpoint=f"{MOCK_BASE}{validate_path}",
         token_grant=USER_TOKEN_GRANT,
-        user_id=user_id,
+        token_user_id=user_id,
     )
 
 
@@ -55,7 +55,7 @@ async def test_user_token_grant_needs_a_client_secret():
         client_id="client-abc",
         storage=FakeStorage(),
         token_grant=USER_TOKEN_GRANT,
-        user_id="78910",
+        token_user_id="78910",
     )
     with pytest.raises(ValueError, match="Client secret required"):
         await handler._get_user_token()
@@ -122,3 +122,38 @@ async def test_app_token_grant_works_against_the_mock(mock_units):
     assert app["access_token"]
     assert app["token_type"] == "app"
     assert app["expires_in"] > 0
+
+
+async def test_api_forwards_grant_settings_to_its_token_handler(mock_units):
+    from poolguy.twitchapi import TwitchApi
+
+    client = mock_units["client"]
+    partner = mock_units["default_partner"]
+    api = TwitchApi(
+        client_id=client["ID"],
+        client_secret=client["Secret"],
+        storage=FakeStorage(),
+        api_prefix=f"{MOCK_BASE}/mock",
+        token_endpoint=f"{MOCK_BASE}/auth/token",
+        oauth_endpoint=f"{MOCK_BASE}/auth/authorize",
+        validate_endpoint=f"{MOCK_BASE}/auth/validate",
+        token_grant=USER_TOKEN_GRANT,
+        token_user_id=partner["id"],
+    )
+    assert api.token.token_grant == USER_TOKEN_GRANT
+    assert api.token._grant_user_id == partner["id"]
+    token = await api.token.get_token()
+    assert token["access_token"]
+    result, output = await api.token._validate_auth()
+    assert result is True
+    assert output["user_id"] == partner["id"]
+    await api.token.stop()
+
+
+async def test_api_without_grant_settings_keeps_the_browser_flow():
+    from poolguy.twitchapi import TwitchApi
+
+    api = TwitchApi(client_id="client-abc", storage=FakeStorage())
+    assert api.token.token_grant == AUTHORIZATION_CODE_GRANT
+    assert api.token._grant_user_id is None
+    assert api.token.validate_endpoint.endswith("/oauth2/validate")

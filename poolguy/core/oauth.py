@@ -40,7 +40,7 @@ class TokenHandler:
             oauth_endpoint=None,
             validate_endpoint=None,
             token_grant=AUTHORIZATION_CODE_GRANT,
-            user_id=None
+            token_user_id=None
         ):
         if not client_id:
             raise ValueError(f"Client id required!")
@@ -55,7 +55,7 @@ class TokenHandler:
         if token_grant not in (AUTHORIZATION_CODE_GRANT, USER_TOKEN_GRANT):
             raise ValueError(f"Unknown token grant: {token_grant}")
         self.token_grant = token_grant
-        self._grant_user_id = user_id
+        self._grant_user_id = token_user_id
         self.storage = storage or StorageFactory.create_storage('sqlite')
         if redirect_uri:
             parsed_uri = urlparse(redirect_uri)
