@@ -31,6 +31,11 @@ class RequestHandler:
             storage=None,
             browser=None,
             webserver=None,
+            token_endpoint=None,
+            oauth_endpoint=None,
+            validate_endpoint=None,
+            token_grant=None,
+            token_user_id=None,
             **kwargs
         ):
         self.client_id = client_id
@@ -52,7 +57,12 @@ class RequestHandler:
                 redirect_uri=redirect_uri, 
                 scopes=scopes or [], 
                 storage=self.storage, 
-                browser=browser
+                browser=browser,
+                token_endpoint=token_endpoint,
+                oauth_endpoint=oauth_endpoint,
+                validate_endpoint=validate_endpoint,
+                **({'token_grant': token_grant, 'token_user_id': token_user_id}
+                   if token_grant else {})
             )
         self.user_id = None
         self._ratelimit_reset_at = 0
