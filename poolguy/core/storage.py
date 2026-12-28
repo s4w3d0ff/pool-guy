@@ -8,6 +8,10 @@ import sqlite3
 
 logger = logging.getLogger(__name__)
 
+# matches sqlite3 errors like:
+#   table my_table has no column named my_new_column
+_MISSING_COLUMN_RE = re.compile(r"has no column named (\w+)")
+
 def loadJSON(filename):
     """ Load json file """
     with open(filename, 'r') as f:
@@ -73,7 +77,7 @@ class SQLiteStorage:
                     raise
                 return []
 
-    async def insert(self, table, data: dict, upsert=True):
+    async def insert(self, table, data: dict, upsert=True, _retries: int = 0):
         d_keys = list(data.keys())
         keys = ', '.join(d_keys)
         placeholders = ', '.join('?' for _ in data)
@@ -97,11 +101,32 @@ class SQLiteStorage:
                 await db.execute(sql, tuple(data.values()))
                 await db.commit()
         except sqlite3.OperationalError as e:
-            if "no such table" in str(e):
+            msg = str(e)
+            if "no such table" in msg:
                 await self._create_dynamic_table(table, list(data.keys()))
-                # Retry the insert
-                await self.insert(table, data, upsert)
+            elif (match := _MISSING_COLUMN_RE.search(msg)) and _retries < len(data):
+                # The table predates a field the data now carries (e.g. a new
+                # upstream field): add the column instead of losing the row.
+                logger.warning(
+                    f"insert: table '{table}' has no column '{match.group(1)}', adding it"
+                )
+                await self._add_column(table, match.group(1))
             else:
+                raise
+            # Retry the insert
+            await self.insert(table, data, upsert, _retries=_retries + 1)
+
+    async def _add_column(self, table: str, column: str):
+        """Add a missing column so an insert carrying a new field can succeed."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    f"ALTER TABLE {self._clean_str(table)} ADD COLUMN {column} TEXT"
+                )
+                await db.commit()
+        except sqlite3.OperationalError as e:
+            # another task may have added the same column concurrently
+            if "duplicate column name" not in str(e):
                 raise
     
     async def delete(self, table, where=None, params=()):
